@@ -1,4 +1,5 @@
 import concurrent.futures
+import json
 import re
 import shutil
 import sys
@@ -238,6 +239,26 @@ def run(args):
         if args.engine == "edge":
             resolve_unavailable_voices(args, char_by_id)
         narration_voice = first_person_narration_voice(args, char_by_id)
+        if getattr(args, "qa_cast", False):
+            from dataclasses import asdict
+            from cast_qa import _print_findings, audit
+
+            findings = audit(book, cast_data, selected_chapters)
+            print("\n--- Cast QA preflight ---", file=sys.stderr)
+            _print_findings(findings, cast_data, limit=20)
+            if args.cast_file:
+                report_path = Path(args.cast_file).with_suffix(".qa.json")
+                report_path.write_text(
+                    json.dumps([asdict(f) for f in findings], indent=2,
+                               ensure_ascii=False),
+                    encoding="utf-8")
+                print(f"Cast QA report: {report_path}", file=sys.stderr)
+            high = [f for f in findings if f.confidence == "high"]
+            if high:
+                print(f"\nCast QA stopped the render: {len(high)} high-confidence "
+                      f"speaker contradiction(s). Fix the cast or rerun without "
+                      f"--qa-cast.", file=sys.stderr)
+                sys.exit(2)
         print(format_report(cast_data), file=sys.stderr)
 
     for idx, chapter in enumerate(book.chapters, start=1):

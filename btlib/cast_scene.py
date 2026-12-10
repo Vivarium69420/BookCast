@@ -31,7 +31,7 @@ from . import cast as base
 from .extract import split_dialogue_narration
 from .models import Book
 
-SCENE_VERSION = 12
+SCENE_VERSION = 13
 
 # A narration gap longer than this (characters) is treated as a scene break.
 SCENE_GAP = 500
@@ -583,6 +583,14 @@ def _narration_subject(segments: List[tuple], prev_idx: Optional[int],
     # A first-person reaction beat ("I shake my head") is the listener, so the
     # previous speaker keeps talking.  A first-person speech/direct address
     # beat ("I turn to Grandma", "I quickly lie") belongs to the narrator.
+    #
+    # If the previous quote was already the narrator's, the beat is a
+    # post-quote tag for *that* line ("...," I said, trying to...).  The next
+    # quote is the other participant's reply, so do not carry the narrator
+    # forward.  Returning None lets the constrained turn-taking fallback pick
+    # the alternative speaker.
+    if subject == narrator_id and last == narrator_id:
+        return None
     if subject == narrator_id and last and last != narrator_id:
         between = "".join(
             t for kind, t in

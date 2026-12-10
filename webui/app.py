@@ -1229,6 +1229,8 @@ def on_preview_command():
             "--workdir", str(S["ws"] / "work"),
             "-o", str(store.out_path(S["ws"], per_chapter, S["path"])),
         ]
+        if values.get("multi_voice"):
+            argv.append("--qa-cast")
     spec, _, error = _parse_chapter_range(S.get("chapter_range", "all"),
                                           len(S["book"].chapters))
     if error:
@@ -1623,6 +1625,8 @@ def on_render(chapter_range: str, start_over: bool, confirm_restart: bool):
     argv = [str(S["path"])] + pspec.build_argv(values, extra=S.get("extra", ""))
     argv += ["--cast-file", str(store.cast_path(S["ws"])),
              "--workdir", str(workdir), "-o", str(out)]
+    if values.get("multi_voice"):
+        argv.append("--qa-cast")
     if spec:
         argv += ["--chapters", spec]
 

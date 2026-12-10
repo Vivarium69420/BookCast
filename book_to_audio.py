@@ -52,6 +52,9 @@ def main():
     parser.add_argument("--analyze-only", action="store_true",
                         help="Run character-detection and attribution pass, save cast file, and exit.")
     parser.add_argument("--cast-file", help="Use an existing cast.json instead of generating one.")
+    parser.add_argument("--qa-cast", action="store_true",
+                        help="Audit the multi-voice cast before synthesis and stop on "
+                             "high-confidence speaker contradictions.")
     parser.add_argument("--cast-out", help="When using --analyze-only, write the new cast JSON here "
                                            "(instead of next to the input book).")
     parser.add_argument("--whole-book-context", "--whole-book", dest="whole_book_context", action="store_true",
@@ -111,6 +114,9 @@ def main():
                           help="Optional cap on uncached model calls for a test run.")
 
     args = parser.parse_args()
+
+    if args.qa_cast and not args.multi_voice:
+        parser.error("--qa-cast requires --multi-voice")
 
     try:
         tts.configure_voice_bank(args.voice_priority, args.voice_profile)
