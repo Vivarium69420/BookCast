@@ -12,6 +12,16 @@
       "name": "The Stars Don't Lie",
       "workspace_glob": "runs/*stars*",
       "remote_name": "The Stars Don't Lie.mp3"
+    },
+    {
+      "name": "Notes From Underground",
+      "workspace": "runs/notes-from-underground",
+      "remote_name": "Notes From Underground.mp3"
+    },
+    {
+      "name": "Man's Search for Meaning",
+      "workspace": "runs/mans-search-for-meaning",
+      "remote_name": "Man's Search for Meaning.mp3"
     }
   ]
 }

@@ -115,7 +115,17 @@ Workflow (one page per open book, plus a shared Activity panel):
 5. **Render this book** – **Render / continue current book** starts the active book now (or waits
    for a slot) and resumes from saved chunks automatically. The output file is named after the input
    EPUB/PDF filename (for example `My Book.epub` → `My Book.mp3`). **Start over** ignores saved
-   chunks for that run only.
+   chunks for that run only. Each combined render also writes a timing sidecar named
+   `<output stem>.chapters.txt`, with one line per rendered chapter:
+
+   ```
+   Chapter 1 - PART ONE UNDERGROUND - 00:00:00 ~ 00:44:12
+   Chapter 2 - PART TWO APROPOS OF THE WET SNOW - 00:44:13 ~ 01:32:40
+   ```
+
+   Times are measured from the chapter audio with `ffprobe` and include the
+   `--chapter-pause-ms` gap between chapters. When `--chapters` selects a subset,
+   only those chapters are listed and the numbering starts at 1.
 6. **Activity** – shared by every open book: **Parallel renders**, global **TTS concurrency** and
    **On chunk failure**, the jobs table, status/log/progress, audio/download, and
    **Continue selected job** / **Cancel selected job** / **Delete selected job** / **Cancel all
@@ -191,10 +201,12 @@ job is selected:
 
 ### Auto-upload finished renders
 
-`auto_upload_to_drive.py` watches the workspaces listed in `auto_upload.json` and uploads each MP3
-to Drive once the render is complete. It waits for `progress.json` to report `final_done`, checks the
-file with `ffprobe`, uploads with `rclone copyto --checksum`, and records the uploaded size/mtime so
-restarting the watcher does not send the same file twice.
+`auto_upload_to_drive.py` watches the workspaces listed in `auto_upload.json` and uploads each
+finished MP3 plus its `<output stem>.chapters.txt` timing sidecar to Drive. It waits for
+`progress.json` to report `final_done`, checks the MP3 with `ffprobe`, uploads with
+`rclone copyto --checksum`, and records the uploaded size/mtime so restarting the watcher does not
+send the same file twice. The MP3 and sidecar are checked independently, so either one can be
+retried if the other finished earlier.
 
 ```bash
 python auto_upload_to_drive.py              # keep watching
@@ -202,7 +214,8 @@ python auto_upload_to_drive.py --once       # upload anything ready, then exit
 python auto_upload_to_drive.py --force      # re-upload even if unchanged
 ```
 
-The default config watches **Atlas of the Heart** and **The Stars Don't Lie** and sends them to
+The default config watches **Atlas of the Heart**, **The Stars Don't Lie**, **Notes From
+Underground**, and **Man's Search for Meaning**, and sends them to
 `maihaidanga6:Audiobooks`. Edit `auto_upload.json` to add another book or change the remote.
 Progress is logged to `runs/auto_upload.log`; the upload cache is
 `runs/.auto_upload_state.json`.

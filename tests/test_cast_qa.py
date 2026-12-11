@@ -95,6 +95,18 @@ class CastQATests(unittest.TestCase):
         )
         self.assertEqual(findings, [])
 
+    def test_narrator_can_have_a_generated_character_id(self):
+        cast = _cast({0: "c1"})
+        cast["characters"][0] = {
+            "id": "c1", "name": "Narrator (I)", "aliases": [],
+            "gender": "male", "narrator": True, "line_count": 1,
+        }
+        findings = audit(
+            _book("“I’m fine.”\n\nI said, smiling."),
+            cast,
+        )
+        self.assertEqual(findings, [])
+
     def test_relative_clause_contains_i_said_is_not_a_tag(self):
         findings = audit(
             _book("“I’m fine.”\n\nI refrained from saying a word, knowing "

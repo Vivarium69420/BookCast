@@ -200,6 +200,17 @@ def remote_path(config: Dict[str, Any], job: Dict[str, Any]) -> str:
     return f"{remote}/{name}"
 
 
+def chapter_timing_path(path: Path) -> Path:
+    """The sidecar written by the renderer next to the final MP3."""
+    return path.with_suffix(".chapters.txt")
+
+
+def remote_chapter_timing_path(remote: str) -> str:
+    if remote.lower().endswith(".mp3"):
+        return remote[:-4] + ".chapters.txt"
+    return remote + ".chapters.txt"
+
+
 def already_uploaded(state: Dict[str, Any], key: str, path: Path) -> bool:
     record = state.get(key) or {}
     try:
@@ -265,18 +276,28 @@ def process_once(config: Dict[str, Any], state: Dict[str, Any], force: bool) -> 
             continue
 
         remote = remote_path(config, job)
-        if not force and already_uploaded(state, remote, path):
+        sidecar = chapter_timing_path(path)
+        remote_sidecar = remote_chapter_timing_path(remote)
+        mp3_needed = force or not already_uploaded(state, remote, path)
+        sidecar_needed = sidecar.exists() and (
+            force or not already_uploaded(state, remote_sidecar, sidecar)
+        )
+        if not mp3_needed and not sidecar_needed:
             logging.info("%s: already uploaded, skipping", name)
             continue
 
-        duration = probe_duration(path)
-        if duration is None or duration <= 0:
-            logging.warning("%s: ffprobe could not read %s; will retry", name, path)
-            continue
+        if mp3_needed:
+            duration = probe_duration(path)
+            if duration is None or duration <= 0:
+                logging.warning("%s: ffprobe could not read %s; will retry", name, path)
+                continue
+            logging.info("%s: ready (%.1f min)", name, duration / 60)
+            if upload(path, remote, remote, state):
+                uploaded += 1
 
-        logging.info("%s: ready (%.1f min)", name, duration / 60)
-        if upload(path, remote, remote, state):
-            uploaded += 1
+        if sidecar_needed:
+            if upload(sidecar, remote_sidecar, remote_sidecar, state):
+                uploaded += 1
     return uploaded
 
 

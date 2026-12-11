@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from .audio import (audio_file_ok, concat_audio, is_valid_audio, make_silence,
-                    trim_silence_edges)
+                    trim_silence_edges, write_chapter_timings)
 from .cast import format_report
 from .cast_dispatcher import generate_cast, resolve_cast_file
 from .extract import chunk_chapter, extract_epub, extract_pdf
@@ -352,18 +352,35 @@ def run(args):
                 shutil.copyfile(comb, ch_out)
                 store.mark_chapter_output_done(idx)
 
-    if not args.per_chapter and (not store.is_final_done()
-                                 or not out_path.exists()
-                                 or out_path.stat().st_size == 0):
+    if not args.per_chapter:
         # With --chapters, only the selected chapters were synthesized; the
         # others have no combined file and must not be referenced.
-        all_comb = [store.chapter_combined_path(c["index"])
-                    for c in store.data["chapters"]
-                    if selected_chapters is None or c["index"] in selected_chapters]
-        all_comb = [p for p in all_comb if p.exists()]
-        if not all_comb:
+        chapter_meta = []
+        for c in store.data["chapters"]:
+            idx = c["index"]
+            if selected_chapters is not None and idx not in selected_chapters:
+                continue
+            combined = store.chapter_combined_path(idx)
+            if not combined.exists():
+                continue
+            chapter_meta.append({
+                "index": idx,
+                "title": c.get("title") or "",
+                "text": c.get("text") or "",
+                "audio": combined,
+            })
+        if not chapter_meta:
             print("No chapters were produced; nothing to concatenate.", file=sys.stderr)
             return 1
-        concat_audio(all_comb, out_path, gap_ms=args.chapter_pause_ms)
-        store.mark_final_done()
-        print(f"Done -> {out_path}", file=sys.stderr)
+        all_comb = [c["audio"] for c in chapter_meta]
+        need_final = (not store.is_final_done()
+                      or not out_path.exists()
+                      or out_path.stat().st_size == 0)
+        if need_final:
+            concat_audio(all_comb, out_path, gap_ms=args.chapter_pause_ms)
+        timing_path = out_path.with_suffix(".chapters.txt")
+        write_chapter_timings(chapter_meta, timing_path, args.chapter_pause_ms)
+        print(f"Chapter timings -> {timing_path}", file=sys.stderr)
+        if need_final:
+            store.mark_final_done()
+            print(f"Done -> {out_path}", file=sys.stderr)

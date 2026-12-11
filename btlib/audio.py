@@ -5,6 +5,7 @@ pipeline layer can catch them, save progress, and let the user resume later
 instead of losing an entire run to one bad chunk or a missing dependency.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -142,3 +143,113 @@ def concat_audio(chunk_paths: List[Path], out_path: Path, gap_ms=350):
                 raise RuntimeError(f"ffmpeg failed during fallback MP3 encode:\n{mp3_result.stderr[-2000:]}")
             raise RuntimeError(f"ffmpeg failed during fallback WAV concat:\n{wav_result.stderr[-2000:]}")
         raise RuntimeError(f"ffmpeg failed to combine audio:\n{result.stderr[-2000:]}")
+
+
+def probe_duration(path: Path) -> float:
+    """Return an audio file's duration in seconds using ffprobe."""
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"ffprobe failed to read {path}:\n{result.stderr[-2000:]}")
+    try:
+        return float((result.stdout or "").strip())
+    except ValueError as exc:
+        raise RuntimeError(f"ffprobe returned no duration for {path}") from exc
+
+
+def format_timestamp(seconds: float) -> str:
+    """Format elapsed seconds as HH:MM:SS (hours are not wrapped at 24)."""
+    total = int(round(max(0.0, float(seconds))))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+_ROMAN_HEADING_RE = re.compile(r"[IVXLCDM]+\.?\*?")
+
+
+def _heading_from_text(text: str) -> str:
+    """Pull a short display title from a chapter's opening lines.
+
+    EPUBs often expose only ``Chapter 6`` in the table of contents.  The real
+    heading is usually the first run of uppercase lines in the chapter.
+    """
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    picked: List[str] = []
+    for line in lines[:12]:
+        if _ROMAN_HEADING_RE.fullmatch(line):
+            if picked:
+                break
+            continue
+        is_heading = (
+            len(line) <= 80
+            and line.upper() == line
+            and any(ch.isalpha() for ch in line)
+            and len(line) > 2
+        )
+        if is_heading:
+            picked.append(line)
+            if len(picked) >= 4:
+                break
+            continue
+        if picked:
+            break
+        # A normal title-like first line is a useful fallback.
+        if len(line) <= 60 and not line.endswith("."):
+            return line
+    return " ".join(picked)
+
+
+def chapter_display_title(title: str, text: str, position: int) -> str:
+    """A clean chapter label for the timing file, or ``""`` when generic."""
+    title = " ".join((title or "").split())
+    heading = _heading_from_text(text)
+    display = heading or title
+    display = re.sub(r"(?i)^chapter\s+\d+\s*[-:.]?\s*", "", display).strip()
+    if not display:
+        return ""
+    return " ".join(display.split())
+
+
+def chapter_timing_lines(entries: List[dict], gap_ms: int) -> List[str]:
+    """Build the text lines for entries with ``title``, ``text`` and ``duration``."""
+    lines: List[str] = []
+    cursor = 0.0
+    for position, entry in enumerate(entries, start=1):
+        duration = max(0.0, float(entry.get("duration") or 0.0))
+        start = cursor
+        end = start + duration
+        display = chapter_display_title(
+            str(entry.get("title") or ""),
+            str(entry.get("text") or ""),
+            position,
+        )
+        label = f"Chapter {position}"
+        if display:
+            label += f" - {display}"
+        lines.append(
+            f"{label} - {format_timestamp(start)} ~ {format_timestamp(end)}"
+        )
+        cursor = end + (gap_ms / 1000.0)
+    return lines
+
+
+def write_chapter_timings(entries: List[dict], out_path: Path, gap_ms: int) -> Path:
+    """Write a simple ``Chapter N - title - start ~ end`` text file."""
+    measured: List[dict] = []
+    for entry in entries:
+        item = dict(entry)
+        item["duration"] = probe_duration(Path(item["audio"]))
+        measured.append(item)
+    lines = chapter_timing_lines(measured, gap_ms)
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_path

@@ -263,7 +263,15 @@ def _valid_narrator_tag(sentence: str, token_map: dict) -> bool:
     return not (first and first.group(1).lower() in token_map)
 
 
-def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex) -> list[Finding]:
+def _narrator_id(cast: dict) -> str:
+    for c in cast.get("characters", []):
+        if c.get("narrator"):
+            return str(c.get("id") or "narrator")
+    return "narrator"
+
+
+def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex,
+                  narrator_id: str = "narrator") -> list[Finding]:
     chapter = book.chapters[chapter_num - 1]
     segs = split_dialogue_narration(chapter.text)
     attr = {e["seg_idx"]: e["character_id"]
@@ -315,10 +323,10 @@ def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex) -> list[
                     and not _RELATIVE_BEFORE_I_RE.search(
                         sentence[:narrator_match.start()])
                     and _valid_narrator_tag(sentence, index.token_map)):
-                if assigned != "narrator":
+                if assigned != narrator_id:
                     finding = Finding(
                         chapter_num, chapter.title, seg_idx, quote, assigned,
-                        "narrator", "high", "first-person speech tag", sentence)
+                        narrator_id, "high", "first-person speech tag", sentence)
                 break
 
             pronoun = _pronoun_tag(sentence)
@@ -343,7 +351,7 @@ def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex) -> list[
             # narration is a first-person action, with no tag naming that
             # character.  This is where "I held it toward Jenny" followed by a
             # Carver line can otherwise land on the previous speaker.
-            if assigned != "narrator" and snippets:
+            if assigned != narrator_id and snippets:
                 for _narr_idx, snippet, before in snippets:
                     sentence = _nearest_sentence(snippet, before)
                     if _is_lead_in(sentence) != before:
@@ -355,7 +363,7 @@ def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex) -> list[
                             and assigned not in _local_names(sentence, index, "male")):
                         finding = Finding(
                             chapter_num, chapter.title, seg_idx, quote, assigned,
-                            "narrator", "review",
+                            narrator_id, "review",
                             "first-person action, no tag for assigned speaker",
                             sentence)
                         break
@@ -367,12 +375,13 @@ def audit_chapter(book, cast: dict, chapter_num: int, index: CastIndex) -> list[
 
 def audit(book, cast: dict, chapters: Optional[Iterable[int]] = None) -> list[Finding]:
     index = CastIndex(cast)
+    narrator_id = _narrator_id(cast)
     wanted = set(chapters) if chapters else None
     findings: list[Finding] = []
     for ch_num in range(1, len(book.chapters) + 1):
         if wanted and ch_num not in wanted:
             continue
-        findings.extend(audit_chapter(book, cast, ch_num, index))
+        findings.extend(audit_chapter(book, cast, ch_num, index, narrator_id))
     return findings
 
 
